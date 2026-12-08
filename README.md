@@ -138,10 +138,10 @@ Es instantáneo porque la versión anterior nunca se apagó: solo cambia `activo
 
 | # | Ejecución | Qué se ve |
 |---|---|---|
-| E1 | _pendiente_ | Push: PRIMER DESPLIEGUE OK · Versión estable: … |
-| E2 | _pendiente_ | Run workflow sin opciones: estable en azul y DESPLIEGUE OK · activo = verde (…) |
-| E3 | _pendiente_ | `tasa_fallas = 0.4`: ROLLBACK AUTOMÁTICO · desplegar ✗ · promover omitido · issue nuevo |
-| E4 | _pendiente_ | `salud_rota`: smoke-test ✗ · desplegar no corre · issue nuevo |
+| E1 | [ejecución 47966014034](https://github.com/Favilap/micro2-a3-github-actions/actions/runs/47966014034) | Push: PRIMER DESPLIEGUE OK · Versión estable: … |
+| E2 | [ejecución 47966329905](https://github.com/Favilap/micro2-a3-github-actions/actions/runs/47966329905) | Run workflow sin opciones: estable en azul y DESPLIEGUE OK · activo = verde (…) |
+| E3 | [ejecución 47966702984](https://github.com/Favilap/micro2-a3-github-actions/actions/runs/47966702984) | `tasa_fallas = 0.4`: ROLLBACK AUTOMÁTICO · desplegar ✗ · promover omitido · issue nuevo |
+| E4 | [ejecución 47966723713](https://github.com/Favilap/micro2-a3-github-actions/actions/runs/47966723713) | `salud_rota`: smoke-test ✗ · desplegar no corre · issue nuevo |
 
 ### Probar-Trafico.ps1 durante el cambio (práctica, parte A, paso 5)
 
