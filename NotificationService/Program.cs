@@ -7,7 +7,9 @@
 //     POST /dlq/reprocesar                      → devuelve los mensajes de la DLQ a la cola
 using Amazon.Runtime;
 using Amazon.SQS;
+using Amazon.CloudWatch;
 using NotificationService.Mensajeria;
+using NotificationService.Observabilidad;
 using NotificationService.Notificaciones;
 using Serilog;
 
@@ -36,7 +38,17 @@ builder.Services.AddSingleton<ControlDuplicados>();
 builder.Services.AddSingleton<ReprocesadorDlq>();
 builder.Services.AddHostedService<ConsumidorPedidos>();
 
+// Clase 6 · trazas (Jaeger) y métricas propias (CloudWatch en LocalStack).
+builder.Services.AddSingleton<IAmazonCloudWatch>(_ =>
+    new AmazonCloudWatchClient(
+        new BasicAWSCredentials("test", "test"),
+        new AmazonCloudWatchConfig { ServiceURL = config["AWS:ServiceURL"], AuthenticationRegion = config["AWS:Region"] }));
+builder.Services.AddSingleton<MetricasCloudWatch>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MetricasCloudWatch>());
+builder.Services.AgregarTelemetria(config, "notificaciones");
+
 var app = builder.Build();
+app.Services.GetRequiredService<MetricasCloudWatch>().Declarar("NotificacionesEnviadas", "NotificacionesFallidas");
 
 app.MapGet("/health", () => Results.Ok(new { estado = "ok", servicio = "NotificationService" }));
 

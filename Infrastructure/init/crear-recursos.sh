@@ -1,5 +1,5 @@
 #!/bin/bash
-# ECommerceGRPC · Clase 4 · se ejecuta solo cuando LocalStack termina de arrancar.
+# ECommerceGRPC · Clases 4 y 6 · se ejecuta solo cuando LocalStack termina de arrancar.
 # Crea el tópico SNS, las colas SQS, sus DLQ y las suscripciones (fan-out).
 #
 #   pedidos-creados (SNS) ──┬──> pedidos-procesar  (SQS) ──(3 fallos)──> pedidos-procesar-dlq   ← la lee la saga (Clase 4)
@@ -33,3 +33,8 @@ for COLA in pedidos-procesar pedidos-notificar; do
 done
 
 echo "Clase 4 lista: tópico pedidos-creados; colas pedidos-procesar, pedidos-notificar y sus DLQ"
+
+# Clase 6: alarmas, tema de alarmas y dashboard, desde la plantilla de CloudFormation (observabilidad como código).
+awslocal cloudformation deploy --region $R --stack-name ecommerce-observabilidad \
+  --template-file /cloudformation/observabilidad.yml > /dev/null
+echo "Clase 6 lista: alarmas Reactiva-PedidosCancelados y Predictiva-ConsumoPresupuesto; dashboard ECommerceGRPC"

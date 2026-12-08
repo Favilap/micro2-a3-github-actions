@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ApiGateway.BFF\ApiGateway.BFF.csproj" />
+    <ProjectReference Include="..\PaymentService.gRPC\PaymentService.gRPC.csproj" />
   </ItemGroup>
 
 </Project>

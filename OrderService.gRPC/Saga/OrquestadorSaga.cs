@@ -5,6 +5,7 @@ using ECommerceGRPC.Payments;
 using ECommerceGRPC.Products;
 using Grpc.Core;
 using OrderService.gRPC.Mensajeria;
+using OrderService.gRPC.Observabilidad;
 
 namespace OrderService.gRPC.Saga;
 
@@ -26,6 +27,7 @@ public class OrquestadorSaga(
     RegistroPedidos registro,
     ProductService.ProductServiceClient productos,
     PaymentService.PaymentServiceClient pagos,
+    MetricasCloudWatch metricas,
     ILogger<OrquestadorSaga> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -43,9 +45,14 @@ public class OrquestadorSaga(
                     MaxNumberOfMessages = 10,
                     WaitTimeSeconds = 20,                                      // long polling (Clase 3)
                     MessageSystemAttributeNames = ["ApproximateReceiveCount"],
+                    MessageAttributeNames = ["All"],                           // Clase 6: trae el traceparent
                 }, ct);
                 foreach (var m in resp.Messages ?? [])
+                {
+                    // Clase 6: el span de la saga. Con la traza propagada, es hijo de la publicación del gateway.
+                    using var span = PropagacionTraza.IniciarConsumo("Saga procesar pedidos-procesar", m, PropagacionTraza.Activa(config));
                     await Procesar(url, m, ct);
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             catch (Exception ex)
@@ -80,6 +87,7 @@ public class OrquestadorSaga(
         catch (RpcException ex) when (ex.StatusCode == StatusCode.FailedPrecondition)
         {
             pedido.Cancelar($"Inventario: {ex.Status.Detail} No hay nada que compensar.");
+            metricas.Contar("PedidosCancelados");                  // Clase 6
             log.LogWarning("Saga {Pedido}: CANCELADO en el paso 1 ({Motivo})", e.OrderId, ex.Status.Detail);
             await Borrar(url, m, ct);
             return;
@@ -98,6 +106,7 @@ public class OrquestadorSaga(
                 OrderId = e.OrderId, UserId = e.UserId, Amount = (double)e.Total,
             }, cancellationToken: ct);
             pedido.Confirmar($"Pago: cobrado (pago {cobro.PaymentId})");
+            metricas.Contar("PedidosConfirmados");                 // Clase 6
             log.LogInformation("Saga {Pedido}: CONFIRMADO (pago {Pago})", e.OrderId, cobro.PaymentId);
         }
         catch (RpcException ex) when (ex.StatusCode == StatusCode.FailedPrecondition)
@@ -122,6 +131,7 @@ public class OrquestadorSaga(
     {
         var r = await productos.ReleaseStockAsync(new ReleaseStockRequest { OrderId = pedido.OrderId }, cancellationToken: ct);
         pedido.Cancelar(r.Released ? "Compensación: stock liberado" : "Compensación: no había stock reservado");
+        metricas.Contar("PedidosCancelados");                      // Clase 6
         log.LogWarning("Saga {Pedido}: CANCELADO y compensado (stock liberado: {Liberado})", pedido.OrderId, r.Released);
         return;
     }

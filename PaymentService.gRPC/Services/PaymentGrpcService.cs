@@ -13,6 +13,10 @@ public class PaymentGrpcService(SimuladorPagos simulador, ILogger<PaymentGrpcSer
         if (request.OrderId <= 0 || request.Amount <= 0)
             throw new RpcException(new Status(StatusCode.InvalidArgument, "order_id y amount deben ser mayores que 0."));
 
+        // Clase 5: defecto simulado de una versión nueva (Simulacion__TasaFallas). Es un error del servidor, no de negocio.
+        if (simulador.FallaAhora())
+            throw new RpcException(new Status(StatusCode.Internal, "Falla simulada de la versión nueva."));
+
         // Idempotencia: el mismo pedido nunca se cobra dos veces, aunque el mensaje llegue otra vez.
         if (simulador.Buscar(request.OrderId) is { } previo)
         {

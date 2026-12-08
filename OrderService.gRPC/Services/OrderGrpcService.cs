@@ -3,6 +3,7 @@ using ECommerceGRPC.Products;
 using ECommerceGRPC.Users;
 using Grpc.Core;
 using OrderService.gRPC.Mensajeria;
+using OrderService.gRPC.Observabilidad;
 using OrderService.gRPC.Saga;
 
 namespace OrderService.gRPC.Services;
@@ -16,6 +17,8 @@ public class OrderGrpcService(
     ProductService.ProductServiceClient productos,
     PublicadorPedidos publicador,
     RegistroPedidos registro,
+    MetricasCloudWatch metricas,
+    IConfiguration config,
     ILogger<OrderGrpcService> log) : ECommerceGRPC.Orders.OrderService.OrderServiceBase
 {
     // Números de pedido en memoria: 1001, 1002, … (se reinician si el contenedor se reinicia).
@@ -45,6 +48,7 @@ public class OrderGrpcService(
 
         log.LogInformation("Pedido {OrderId} creado: usuario {UserId}, total {Total}", id, request.UserId, evento.Total);
         var pedido = registro.Crear(evento);                     // Clase 4: nace PENDIENTE
+        metricas.Contar("PedidosCreados");                       // Clase 6
         await publicador.PublicarAsync(evento, context.CancellationToken);
         pedido.Paso("Pedido creado: OrderCreated publicado en SNS");
 
@@ -94,12 +98,25 @@ public class OrderGrpcService(
         }
 
         // 2.ª llamada, una por línea: ¿existe el producto y alcanza el stock? (ProductService, puerto 7001)
-        foreach (var item in request.Items)
+        // Clase 6 · Optimización: con Optimizacion:ValidarEnParalelo = false, las consultas van UNA DETRÁS DE OTRA
+        // (en Jaeger, una escalera: el pedido tarda la SUMA). Con true, salen TODAS A LA VEZ con Task.WhenAll
+        // (en Jaeger, un peine: el pedido tarda lo que la MÁS LENTA). El resultado es el mismo; cambia el tiempo.
+        var enParalelo = config.GetValue("Optimizacion:ValidarEnParalelo", false);
+        var consultas = enParalelo
+            ? request.Items.Select(i => productos.GetProductAsync(new GetProductRequest { Id = i.ProductId },
+                  cancellationToken: context.CancellationToken).ResponseAsync).ToList()
+            : null;
+        if (consultas is not null)
+            try { await Task.WhenAll(consultas); } catch (RpcException) { /* cada línea revisa su error abajo */ }
+
+        for (int i = 0; i < request.Items.Count; i++)
         {
+            var item = request.Items[i];
             try
             {
-                var p = await productos.GetProductAsync(new GetProductRequest { Id = item.ProductId },
-                    cancellationToken: context.CancellationToken);
+                var p = consultas is not null ? await consultas[i]
+                    : await productos.GetProductAsync(new GetProductRequest { Id = item.ProductId },
+                        cancellationToken: context.CancellationToken);
                 if (item.Quantity <= 0)
                     reply.Problems.Add($"La cantidad de {p.Name} debe ser mayor que 0.");
                 else if (p.Stock < item.Quantity)

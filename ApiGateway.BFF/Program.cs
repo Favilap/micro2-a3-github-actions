@@ -4,6 +4,9 @@
 //   Clase 4: cada cliente gRPC lleva Polly (reintento + circuit breaker + timeout) y hay health checks
 //            de liveness (/health/live) y readiness (/health/ready).
 using System.Text;
+using Amazon.CloudWatch;
+using Amazon.Runtime;
+using ApiGateway.BFF.Observabilidad;
 using System.Threading.RateLimiting;
 using ApiGateway.BFF.Errores;
 using ApiGateway.BFF.Metricas;
@@ -99,12 +102,13 @@ builder.Services.AddRateLimiter(o =>
     // Lecturas públicas: 10 solicitudes cada 10 segundos por dirección IP.
     o.AddPolicy("lecturas", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "sin-ip",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromSeconds(10) }));
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Limites:LecturasPor10s", 10), Window = TimeSpan.FromSeconds(10) }));
 
     // Clase 3 · Pedidos: 20 por minuto por usuario.
+    // Clase 6: los dos límites se leen de la configuración: el compose los sube para poder medir con carga.
     o.AddPolicy("pedidos", http => RateLimitPartition.GetFixedWindowLimiter(
         http.User.Identity?.Name ?? "anonimo",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Limites:PedidosPorMinuto", 20), Window = TimeSpan.FromMinutes(1) }));
 
     // Inicio de sesión: 10 intentos por minuto por IP (frena a quien adivina claves).
     o.AddPolicy("login", http => RateLimitPartition.GetFixedWindowLimiter(
@@ -121,6 +125,15 @@ builder.Services.AddRateLimiter(o =>
         http.User.Identity?.Name ?? "anonimo",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromSeconds(30) }));
 });
+
+// ── Clase 6 · Observabilidad: trazas (Jaeger) y métricas propias (CloudWatch en LocalStack) ─
+builder.Services.AgregarTelemetria(config, "gateway");
+builder.Services.AddSingleton<IAmazonCloudWatch>(_ =>
+    new AmazonCloudWatchClient(
+        new BasicAWSCredentials("test", "test"),
+        new AmazonCloudWatchConfig { ServiceURL = config["AWS:ServiceURL"], AuthenticationRegion = config["AWS:Region"] }));
+builder.Services.AddSingleton<MetricasCloudWatch>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MetricasCloudWatch>());
 
 // ── Swagger UI: la documentación se arma sola con los controladores ───────
 builder.Services.AddEndpointsApiExplorer();
@@ -156,9 +169,11 @@ salud.AddCheck("usuarios", new SaludServicioGrpc(config["GrpcServicios:Usuarios"
 salud.AddCheck("pedidos", new SaludServicioGrpc(config["GrpcServicios:Pedidos"]!), tags: ["ready"]);
 
 var app = builder.Build();
+app.Services.GetRequiredService<MetricasCloudWatch>().Declarar("Solicitudes", "Errores5xx");
 
 app.UseExceptionHandler();
 app.UseMiddleware<MetricasRestMiddleware>();   // mide cada solicitud REST que entra
+app.UseMiddleware<MedirPedidosMiddleware>();   // Clase 6: latencia de los pedidos → CloudWatch
 app.UseSwagger();
 app.UseSwaggerUI();
 app.UseAuthentication();

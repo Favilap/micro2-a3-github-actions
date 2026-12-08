@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 using UserService.gRPC.Data;
+using UserService.gRPC.Observabilidad;
 using UserService.gRPC.Services;
 
 Log.Logger = new LoggerConfiguration()
@@ -23,6 +24,9 @@ builder.Services.AddGrpcReflection();
 // Clase 4: servicio de salud estándar de gRPC (grpc.health.v1). El gateway lo consulta en /health/ready.
 builder.Services.AddGrpcHealthChecks(o => o.UseHealthChecksCache = false)   // responde en el momento, sin caché
     .AddCheck("proceso", () => Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Healthy());
+
+// Clase 6: trazas con OpenTelemetry hacia Jaeger (Observabilidad/Telemetria.cs).
+builder.Services.AgregarTelemetria(builder.Configuration, "usuarios");
 
 var app = builder.Build();
 

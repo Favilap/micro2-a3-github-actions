@@ -7,7 +7,7 @@ namespace ProductService.gRPC.Services;
 
 // Implementación del contrato Protos/product.proto.
 // La clase base ProductServiceBase la genera el compilador a partir del .proto.
-public class ProductGrpcService(CatalogDbContext db, StockNotifier notifier, Reservas reservas, ILogger<ProductGrpcService> logger)
+public class ProductGrpcService(CatalogDbContext db, StockNotifier notifier, Reservas reservas, IConfiguration config, ILogger<ProductGrpcService> logger)
     : ECommerceGRPC.Products.ProductService.ProductServiceBase
 {
     // ---- Unary -------------------------------------------------------------
@@ -16,6 +16,7 @@ public class ProductGrpcService(CatalogDbContext db, StockNotifier notifier, Res
         if (request.Id <= 0)
             throw new RpcException(new Status(StatusCode.InvalidArgument, "El id debe ser mayor que 0."));
 
+        await SimularLatencia(context.CancellationToken);       // Clase 6: ver abajo
         var product = await db.Products.AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == request.Id, context.CancellationToken);
 
@@ -23,6 +24,20 @@ public class ProductGrpcService(CatalogDbContext db, StockNotifier notifier, Res
             throw new RpcException(new Status(StatusCode.NotFound, $"No existe el producto {request.Id}."));
 
         return ToReply(product);
+    }
+
+    // ---- Clase 6 · Latencia simulada, para medir ---------------------------------
+    // En producción la base de datos está en otra máquina y cada consulta cuesta red. En Docker cuesta casi 0 ms,
+    // así que el kit la simula: Demo:LatenciaMs por consulta y, cada Demo:LentoCada consultas, una de 400 ms
+    // (una caché fría, una pausa del recolector de basura, un bloqueo en la base). Con 0 no se simula nada.
+    private static int _consultas;
+    private async Task SimularLatencia(CancellationToken ct)
+    {
+        int baseMs = config.GetValue("Demo:LatenciaMs", 0);
+        int lentoCada = config.GetValue("Demo:LentoCada", 0);
+        int n = Interlocked.Increment(ref _consultas);
+        int ms = baseMs + (lentoCada > 0 && n % lentoCada == 0 ? 400 : 0);
+        if (ms > 0) await Task.Delay(ms, ct);
     }
 
     // ---- Server streaming ----------------------------------------------------
