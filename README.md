@@ -145,7 +145,18 @@ Es instantáneo porque la versión anterior nunca se apagó: solo cambia `activo
 
 ### Probar-Trafico.ps1 durante el cambio (práctica, parte A, paso 5)
 
-_Captura pendiente: `fallidas: 0`._
+Tráfico continuo por el enrutador mientras se despliega v2 sobre v1 (azul → verde), en la máquina de Fabio:
+
+```text
+PS> .\Despliegue\Desplegar-BlueGreen.ps1 -Imagen ecommerce-grpc/pagos:v1
+PS> .\Despliegue\Probar-Trafico.ps1 -Segundos 40     # en otra terminal, mientras corre el despliegue de v2
+Tráfico hacia http://localhost:5004/version durante 40 s (Ctrl+C para cortar)
+   0,4 s · #1    responde azul v1
+  13,6 s · #93   responde verde v2
+Solicitudes: 307 · fallidas: 0 · azul v1: 92 · verde v2: 215
+```
+
+`Desplegar-BlueGreen.ps1 -Imagen ecommerce-grpc/pagos:v2` terminó con `RESULTADO: DESPLIEGUE OK · activo = verde (v2)` (salud 200 en 3 s, smoke test directo y por el enrutador = v2, 0 errores en 40 solicitudes).
 
 ### ¿Qué haría AWS ECS?
 
